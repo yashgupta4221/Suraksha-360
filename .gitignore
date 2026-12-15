@@ -38,3 +38,9 @@ node_modules
 __pycache__/
 .venv/
 *.pt
+samples/*.mp4
+samples/*.avi
+samples/*.mov
+vision-service/eval/data/
+vision-service/eval/results/
+.pytest_cache/

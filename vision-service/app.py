@@ -5,7 +5,7 @@ import time
 from collections import Counter, deque
 
 import cv2
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
@@ -13,6 +13,8 @@ from pose import classify_pose, draw_skeleton
 from fall import FallDetector
 from fight import FightDetector
 from video_stream import VideoStream
+from auth import require_token
+from alerts import AlertSink
 
 ROTATION = int(os.getenv("ROTATION", "0"))
 ROTATE_CODES = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
@@ -20,7 +22,10 @@ FRAME_WIDTH = int(os.getenv("FRAME_WIDTH", "640"))
 DETECT = os.getenv("DETECT", "1") == "1"
 TRACK = os.getenv("TRACK", "1") == "1"
 POSE = os.getenv("POSE", "1") == "1"
-GENDER = os.getenv("GENDER", "1") == "1"
+# Gender estimation is experimental and off by default: it never triggers
+# alerts, and appearance-based gender inference raises privacy and bias
+# concerns. Enable explicitly with GENDER=1 for research/demo use only.
+GENDER = os.getenv("GENDER", "0") == "1"
 TRAIL_LEN = int(os.getenv("TRAIL_LEN", "30"))
 TRACK_TTL = float(os.getenv("TRACK_TTL", "3"))
 MIN_SEEN_SECONDS = float(os.getenv("MIN_SEEN_SECONDS", "1.5"))
@@ -44,10 +49,12 @@ if DETECT and GENDER:
 app = FastAPI(title="Suraksha360 Vision Service")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("ALLOWED_ORIGINS", "*").split(","),
+    allow_origins=[o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(",") if o.strip()],
     allow_methods=["GET"],
-    allow_headers=["*"],
+    allow_headers=["Authorization"],
 )
+
+alert_sink = AlertSink()
 
 PALETTE = [
     (80, 220, 100), (255, 170, 60), (60, 170, 255), (220, 90, 220),
@@ -213,6 +220,7 @@ class CameraWorker:
                 if new_fall:
                     self.events.appendleft({"type": "fall", "id": tid, "time": now})
                     print(f"[fall] FALL DETECTED for ID {tid}")
+                    alert_sink.publish(self.id, "fall", [tid], now)
         if self.fight is not None:
             fighting, new_fights = self.fight.update(now, detections)
             for d in detections:
@@ -220,6 +228,7 @@ class CameraWorker:
             for pair in new_fights:
                 self.events.appendleft({"type": "fight", "ids": list(pair), "time": now})
                 print(f"[fight] FIGHT DETECTED between IDs {pair[0]} and {pair[1]}")
+                alert_sink.publish(self.id, "fight", list(pair), now)
         for tid in [k for k, t in self.tracks.items() if now - t["last_seen"] > TRACK_TTL]:
             del self.tracks[tid]
             if self.fall is not None:
@@ -281,15 +290,17 @@ def get_worker(cam_id):
 
 @app.get("/health")
 def health():
+    # Public on purpose (for Docker/uptime checks); reveals no camera data.
     return {
         "ok": True, "cameras": len(workers), "detection": DETECT,
         "tracking": DETECT and TRACK, "pose": DETECT and POSE,
         "gender": gender_model is not None,
+        "alerts_to_supabase": alert_sink.enabled,
     }
 
 
 @app.get("/cameras")
-def list_cameras():
+def list_cameras(_auth: dict = Depends(require_token)):
     result = []
     for cid, w in workers.items():
         _, dets, fps, _, seen = w.snapshot()
@@ -310,7 +321,7 @@ def list_cameras():
 
 
 @app.get("/detections/{cam_id}")
-def detections(cam_id: str):
+def detections(cam_id: str, _auth: dict = Depends(require_token)):
     w = get_worker(cam_id)
     _, dets, fps, updated, seen = w.snapshot()
     return {
@@ -330,7 +341,7 @@ def mjpeg(worker, max_fps=15):
 
 
 @app.get("/stream/{cam_id}")
-def stream(cam_id: str):
+def stream(cam_id: str, _auth: dict = Depends(require_token)):
     return StreamingResponse(
         mjpeg(get_worker(cam_id)),
         media_type="multipart/x-mixed-replace; boundary=frame",
@@ -338,7 +349,7 @@ def stream(cam_id: str):
 
 
 @app.get("/events")
-def events():
+def events(_auth: dict = Depends(require_token)):
     out = []
     for cid, w in workers.items():
         out.extend({"camera": cid, **e} for e in list(w.events))

@@ -10,12 +10,12 @@ export type ReportCategory =
   | "Police Patrol"
   | "Medical Emergency";
 
-// Very lightweight, client-side fake/spam heuristic — this is a prototype,
-// not a moderation system, so it's intentionally simple and transparent:
+// Trust is assigned by the database (see score_community_report() in
+// supabase/migrations/0002_roles_alerts_reports.sql), not by the browser:
 // - a near-empty description reads as low-effort/likely fake -> "flagged"
-// - a second, independent report of the same problem nearby within 24h
-//   reads as corroboration -> both get bumped to "verified"
-// - otherwise a report starts "unverified" until something confirms it
+// - an independent report of the same problem within ~300 m / 24 h
+//   corroborates it -> both become "verified"
+// - otherwise a report starts "unverified"
 export type ReportTrust = "unverified" | "verified" | "flagged";
 
 export interface CommunityReport {
@@ -30,29 +30,21 @@ export interface CommunityReport {
   trust: ReportTrust;
 }
 
+export type NewCommunityReport = Omit<CommunityReport, "id" | "createdAt" | "trust">;
+
 interface CommunityState {
   reports: CommunityReport[];
-  addReport: (r: Omit<CommunityReport, "id" | "createdAt" | "trust">) => void;
+  loaded: boolean;
+  setReports: (r: CommunityReport[]) => void;
+  upsertReport: (r: CommunityReport) => void;
+  removeReport: (id: string) => void;
 }
 
-function haversineMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
-  const R = 6371000;
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
-  const lat1 = (a.lat * Math.PI) / 180;
-  const lat2 = (b.lat * Math.PI) / 180;
-  const h = Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2);
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-
-// Seeded with a handful of realistic, plausible reports around the MUJ /
-// Bagru area so the map, AI summary, and heatmap are demoable immediately —
-// not an empty screen — while still being a real, growing, user-writable
-// list (see the report dialog). This is in-memory/session-only; wiring it
-// to a `community_reports` Supabase table (RLS: insert by anyone
-// authenticated, select public) is a drop-in swap for production.
+// Sample reports around the MUJ / Bagru area, shown only when
+// NEXT_PUBLIC_DEMO_MODE=1 so the map isn't empty in a demo. Real reports are
+// loaded from the community_reports table by <CommunityReportsSync />.
 const now = Date.now();
-const seedReports: CommunityReport[] = [
+export const DEMO_REPORTS: CommunityReport[] = [
   {
     id: "seed-1",
     category: "Harassment",
@@ -105,29 +97,19 @@ const seedReports: CommunityReport[] = [
   },
 ];
 
+const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "1";
+
 export const useCommunityStore = create<CommunityState>((set) => ({
-  reports: seedReports,
-  addReport: (r) =>
+  reports: DEMO_MODE ? DEMO_REPORTS : [],
+  loaded: false,
+  setReports: (reports) => set({ reports: DEMO_MODE ? [...reports, ...DEMO_REPORTS] : reports, loaded: true }),
+  upsertReport: (r) =>
     set((s) => {
-      const isLowEffort = r.description.trim().length < 10;
-      const corroborated = s.reports.some(
-        (existing) =>
-          existing.category === r.category &&
-          haversineMeters(existing, r) < 300 &&
-          Date.now() - new Date(existing.createdAt).getTime() < 1000 * 60 * 60 * 24
-      );
-      const trust: ReportTrust = isLowEffort ? "flagged" : corroborated ? "verified" : "unverified";
-      const next: CommunityReport = { ...r, id: `${Date.now()}`, createdAt: new Date().toISOString(), trust };
-      // If this corroborates an earlier unverified report of the same issue, bump that one too.
-      const updatedExisting = corroborated
-        ? s.reports.map((existing) =>
-            existing.category === r.category &&
-            haversineMeters(existing, r) < 300 &&
-            existing.trust === "unverified"
-              ? { ...existing, trust: "verified" as ReportTrust }
-              : existing
-          )
-        : s.reports;
-      return { reports: [next, ...updatedExisting] };
+      const i = s.reports.findIndex((x) => x.id === r.id);
+      if (i === -1) return { reports: [r, ...s.reports] };
+      const next = s.reports.slice();
+      next[i] = r;
+      return { reports: next };
     }),
+  removeReport: (id) => set((s) => ({ reports: s.reports.filter((r) => r.id !== id) })),
 }));

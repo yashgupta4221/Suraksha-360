@@ -5,6 +5,7 @@ import { SosOverlay } from "@/components/dashboard/sos-overlay";
 import { AICopilot } from "@/components/dashboard/ai-copilot";
 import { EmergencyVoiceDetector } from "@/components/dashboard/emergency-voice-detector";
 import { JourneyHistorySync } from "@/components/dashboard/journey-history-sync";
+import { CommunityReportsSync } from "@/components/dashboard/community-reports-sync";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -19,6 +20,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <EmergencyVoiceDetector />
       <AICopilot />
       <JourneyHistorySync />
+      <CommunityReportsSync />
     </div>
   );
 }

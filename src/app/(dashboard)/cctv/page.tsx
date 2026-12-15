@@ -15,11 +15,36 @@ type Camera = {
   alerts?: string[];
 };
 
-export default function CctvPage() {
-  const { data: cams = [], isLoading, isError } = useQuery<Camera[]>({
-    queryKey: ["cameras"],
+type VisionToken = { token: string; expiresAt: number };
+
+// The vision service only answers requests carrying a short-lived token,
+// which /api/vision/token issues to authority accounts. Tokens last 10 min;
+// we refresh every 5 so the stream URL never goes stale mid-shift.
+function useVisionToken() {
+  return useQuery<VisionToken>({
+    queryKey: ["vision-token"],
     queryFn: async () => {
-      const res = await fetch(`${VISION}/cameras`);
+      const res = await fetch("/api/vision/token", { cache: "no-store" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? "Could not get camera access token");
+      }
+      return res.json();
+    },
+    refetchInterval: 5 * 60 * 1000,
+    staleTime: 4 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export default function CctvPage() {
+  const tokenQuery = useVisionToken();
+  const token = tokenQuery.data?.token;
+  const { data: cams = [], isLoading, isError } = useQuery<Camera[]>({
+    queryKey: ["cameras", token],
+    enabled: Boolean(token),
+    queryFn: async () => {
+      const res = await fetch(`${VISION}/cameras`, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) throw new Error("Vision service unreachable");
       return res.json();
     },
@@ -57,10 +82,13 @@ export default function CctvPage() {
         </div>
       )}
 
-      {isLoading && <p className="text-sm text-muted-foreground">Connecting to cameras…</p>}
+      {tokenQuery.isError && (
+        <p className="text-sm text-red-500">{(tokenQuery.error as Error).message}</p>
+      )}
+      {token && isLoading && <p className="text-sm text-muted-foreground">Connecting to cameras…</p>}
       {isError && (
         <p className="text-sm text-red-500">
-          Vision service is not reachable. Make sure it is running on port 8000.
+          Vision service is not reachable. Make sure it is running and that VISION_SHARED_SECRET matches on both sides.
         </p>
       )}
       {!isLoading && !isError && cams.length === 0 && (
@@ -88,9 +116,10 @@ export default function CctvPage() {
                   </span>
                 </div>
               </div>
+              {/* <img> can't send headers, so the stream takes the token as a query param. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={`${VISION}/stream/${c.id}`}
+                src={`${VISION}/stream/${encodeURIComponent(c.id)}?token=${encodeURIComponent(token ?? "")}`}
                 alt={`Camera ${c.id}`}
                 className="aspect-video w-full bg-black object-contain"
               />
@@ -107,8 +136,11 @@ export default function CctvPage() {
                     </span>
                   ))}
                   {c.genders && (
-                    <span className="rounded-full border px-2 py-0.5">
-                      ♀ {c.genders.female} · ♂ {c.genders.male} · ? {c.genders.uncertain}
+                    <span
+                      className="rounded-full border px-2 py-0.5"
+                      title="Experimental appearance-based estimate. Not used to trigger any alert."
+                    >
+                      ♀ {c.genders.female} · ♂ {c.genders.male} · ? {c.genders.uncertain} (est.)
                     </span>
                   )}
                   {typeof c.fps === "number" && <span className="ml-auto">{c.fps} FPS</span>}

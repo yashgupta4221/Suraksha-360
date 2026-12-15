@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useSosStore } from "@/store/use-sos-store";
 import { useJourneyStore } from "@/store/use-journey-store";
-import { useAuthorityFeedStore } from "@/store/use-authority-feed-store";
+import { reportSosAlert } from "@/lib/sos-alerts";
 import { useContacts } from "@/hooks/use-contacts";
 import { useLiveLocation } from "@/hooks/use-live-location";
 import { fetchSafeZones, googleMapsDirectionsUrl, type SafeZone } from "@/lib/geo";
@@ -52,7 +52,6 @@ export function SosOverlay() {
   const [secondsLeft, setSecondsLeft] = React.useState(ESCALATION_SECONDS);
   const route = useJourneyStore((s) => s.route);
   const destination = useJourneyStore((s) => s.destination);
-  const addPacket = useAuthorityFeedStore((s) => s.addPacket);
   const { data: contacts } = useContacts();
   const primaryContact = contacts?.find((c) => c.is_primary) ?? contacts?.[0];
   const smsSentForTriggerRef = React.useRef<number | null>(null);
@@ -121,20 +120,18 @@ export function SosOverlay() {
     smsSentForTriggerRef.current = triggeredAt;
 
     toast.error("SOS escalated — your trusted circle has been alerted with your live location");
-    // Anonymous packet to the (mock) government control room — genuinely
-    // anonymized: no name, destination, phone, or contact details, only a
-    // coarse ~1km grid sector (never the exact fix) and a risk score, which
-    // is all a real triage desk needs to decide where to send a patrol.
-    const lat = liveOrigin?.lat ?? route?.originLat ?? 26.8408;
-    const lng = liveOrigin?.lng ?? route?.originLng ?? 75.5581;
-    const sectorLat = Math.round(lat * 100) / 100;
-    const sectorLng = Math.round(lng * 100) / 100;
-    addPacket({
-      areaLabel: `Sector ${sectorLat.toFixed(2)}N / ${sectorLng.toFixed(2)}E`,
-      lat,
-      lng,
-      riskScore: 92,
-    });
+    // Anonymous packet to the control room (sos_alerts in Supabase, shown
+    // live on the authority dashboard). Only a ~1 km sector is sent — see
+    // src/lib/sos-alerts.ts.
+    const lat = liveOrigin?.lat ?? route?.originLat;
+    const lng = liveOrigin?.lng ?? route?.originLng;
+    if (lat != null && lng != null) {
+      reportSosAlert(lat, lng, 92).then((r) => {
+        if (!r.ok) toast.error("Could not reach the control room — call 112 if you need police help");
+      });
+    } else {
+      toast.error("Location unavailable — control room not notified. Call 112 if you need police help");
+    }
 
     // Real SMS to every trusted contact who opted into SMS alerts.
     const smsContacts = (contacts ?? []).filter((c) => c.notify_sms);

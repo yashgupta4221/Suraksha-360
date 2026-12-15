@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { createRateLimiter, rateLimitHeaders } from "@/lib/rate-limit";
 import { callGemini } from "@/lib/ai/gemini";
 import {
   riskAnalysisPrompt,
@@ -48,11 +51,46 @@ function parseEmergencyVoiceResult(raw: string | null, input: EmergencyVoiceInpu
 // When GEMINI_API_KEY isn't set, or the call fails/times out, this falls
 // back to the deterministic mock generators — the response shape is
 // identical either way, so the UI never needs to know which path ran.
+//
+// Requires a signed-in user and is rate limited per user, so the Gemini quota
+// can't be drained by anonymous callers.
+const MAX_BODY_BYTES = 16 * 1024;
+const limiter = createRateLimiter(Number(process.env.AI_RATE_LIMIT_PER_MIN ?? 20), 60_000);
+
+const bodySchema = z.object({
+  kind: z.enum(["risk", "safe-haven", "community-summary", "copilot", "emergency-voice"]),
+  input: z.custom<object>((v) => typeof v === "object" && v !== null && !Array.isArray(v)),
+});
+
 export async function POST(req: Request) {
-  const body = await req.json().catch(() => null);
-  if (!body?.kind) {
-    return NextResponse.json({ error: "Missing 'kind'" }, { status: 400 });
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
+
+  const rl = limiter.check(user.id);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Too many AI requests — try again shortly" }, { status: 429, headers: rateLimitHeaders(rl) });
+  }
+
+  const raw = await req.text();
+  if (raw.length > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Request too large" }, { status: 413 });
+  }
+  let json: unknown = null;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    // handled by schema check below
+  }
+  const parsed = bodySchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+  const body = parsed.data;
 
   try {
     switch (body.kind) {

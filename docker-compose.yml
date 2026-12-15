@@ -1,0 +1,50 @@
+# Full Suraksha360 stack:
+#   docker compose --env-file .env.local up --build
+# (--env-file is needed because Compose only auto-reads a file named .env)
+#
+#   web     -> http://localhost:3000   (Next.js app)
+#   vision  -> http://localhost:8000   (CCTV AI service)
+#
+# Configuration comes from .env.local (copy .env.local.example first).
+# Supabase stays hosted — run supabase/schema.sql and
+# supabase/migrations/0002_roles_alerts_reports.sql in its SQL editor once.
+#
+# Cameras: by default the vision service plays samples/demo.mp4 on a loop as a
+# fake CCTV feed (see samples/README.md). To use a phone camera instead set
+#   CAMERAS=cam1=http://<phone-ip>:8081/video
+# in .env.local. (Docker on macOS cannot open the Mac's built-in webcam.)
+
+services:
+  web:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+        NEXT_PUBLIC_VISION_URL: ${NEXT_PUBLIC_VISION_URL:-http://localhost:8000}
+        NEXT_PUBLIC_DEMO_MODE: ${NEXT_PUBLIC_DEMO_MODE:-0}
+        NEXT_PUBLIC_SOS_AUTO_CALL_NUMBER: ${NEXT_PUBLIC_SOS_AUTO_CALL_NUMBER:-}
+    env_file: .env.local
+    ports:
+      - "3000:3000"
+    depends_on:
+      vision:
+        condition: service_started
+    restart: unless-stopped
+
+  vision:
+    build: ./vision-service
+    environment:
+      VISION_SHARED_SECRET: ${VISION_SHARED_SECRET:?Set VISION_SHARED_SECRET in .env.local (openssl rand -hex 32)}
+      SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      ALLOWED_ORIGINS: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+      CAMERAS: ${CAMERAS:-demo=/samples/demo.mp4}
+      ROTATION: ${ROTATION:-0}
+      GENDER: ${GENDER:-0}
+    volumes:
+      - ./samples:/samples:ro
+    ports:
+      - "8000:8000"
+    restart: unless-stopped

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRole } from "@/hooks/use-role";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Menu, LogOut } from "lucide-react";
@@ -13,6 +14,7 @@ import { useUIStore } from "@/store/use-ui-store";
 import { signOutAction } from "@/lib/actions/auth";
 
 export function MobileNav() {
+  const { data: role } = useRole();
   const pathname = usePathname();
   const router = useRouter();
   const open = useUIStore((s) => s.mobileNavOpen);
@@ -43,7 +45,7 @@ export function MobileNav() {
           <p className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
             {t("nav.safety")}
           </p>
-          {primaryNav.map((item) => (
+          {primaryNav.filter((item) => !item.authorityOnly || role === "authority").map((item) => (
             <Link
               key={item.labelKey}
               href={item.href}

@@ -11,6 +11,7 @@ export interface Database {
           avatar_url: string | null;
           city: string | null;
           bio: string | null;
+          role: "user" | "authority";
           created_at: string;
           updated_at: string;
         };
@@ -174,6 +175,114 @@ export interface Database {
         };
         Relationships: [];
       };
+      sos_alerts: {
+        Row: {
+          id: string;
+          user_id: string;
+          area_label: string;
+          lat: number;
+          lng: number;
+          risk_score: number;
+          status: "new" | "acknowledged" | "resolved";
+          handled_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          area_label: string;
+          lat: number;
+          lng: number;
+          risk_score: number;
+          status?: "new" | "acknowledged" | "resolved";
+          handled_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          area_label?: string;
+          lat?: number;
+          lng?: number;
+          risk_score?: number;
+          status?: "new" | "acknowledged" | "resolved";
+          handled_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      cctv_alerts: {
+        Row: {
+          id: string;
+          camera_id: string;
+          type: "fall" | "fight";
+          track_ids: number[];
+          occurred_at: string;
+          status: "new" | "acknowledged" | "resolved";
+          handled_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          camera_id: string;
+          type: "fall" | "fight";
+          track_ids?: number[];
+          occurred_at?: string;
+          status?: "new" | "acknowledged" | "resolved";
+          handled_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          camera_id?: string;
+          type?: "fall" | "fight";
+          track_ids?: number[];
+          occurred_at?: string;
+          status?: "new" | "acknowledged" | "resolved";
+          handled_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      community_reports: {
+        Row: {
+          id: string;
+          user_id: string;
+          category: string;
+          title: string;
+          description: string;
+          lat: number;
+          lng: number;
+          image_data_url: string | null;
+          trust: "unverified" | "verified" | "flagged";
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          category: string;
+          title: string;
+          description: string;
+          lat: number;
+          lng: number;
+          image_data_url?: string | null;
+          trust?: "unverified" | "verified" | "flagged";
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          category?: string;
+          title?: string;
+          description?: string;
+          lat?: number;
+          lng?: number;
+          image_data_url?: string | null;
+          trust?: "unverified" | "verified" | "flagged";
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -187,3 +296,6 @@ export type EmergencyContact = Database["public"]["Tables"]["emergency_contacts"
 export type UserSettings = Database["public"]["Tables"]["user_settings"]["Row"];
 export type JourneyRow = Database["public"]["Tables"]["journeys"]["Row"];
 export type JourneyEmergencyEventRow = Database["public"]["Tables"]["journey_emergency_events"]["Row"];
+export type SosAlertRow = Database["public"]["Tables"]["sos_alerts"]["Row"];
+export type CctvAlertRow = Database["public"]["Tables"]["cctv_alerts"]["Row"];
+export type CommunityReportRow = Database["public"]["Tables"]["community_reports"]["Row"];

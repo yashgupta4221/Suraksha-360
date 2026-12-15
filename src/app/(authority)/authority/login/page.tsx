@@ -1,29 +1,44 @@
 "use client";
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Landmark, Lock, ShieldHalf } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { useAuthorityStore, AUTHORITY_DEMO_PASSWORD } from "@/store/use-authority-store";
+import { authoritySignInAction } from "@/lib/actions/authority";
 import { useT } from "@/lib/i18n/use-t";
 import { LanguageSwitcher } from "@/components/dashboard/language-switcher";
 
 export default function AuthorityLoginPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <AuthorityLoginForm />
+    </React.Suspense>
+  );
+}
+
+function AuthorityLoginForm() {
   const router = useRouter();
-  const login = useAuthorityStore((s) => s.login);
-  const [officerId, setOfficerId] = React.useState("");
+  const searchParams = useSearchParams();
+  const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
+  const [pending, setPending] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(
+    searchParams.get("error") === "not-authority" ? "This account does not have control-room access." : null
+  );
   const { t } = useT();
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const ok = login(officerId, password);
-    if (!ok) { setError("Invalid officer ID or password."); return; }
+    setPending(true);
+    setError(null);
+    const result = await authoritySignInAction(email, password);
+    setPending(false);
+    if (!result.success) { setError(result.message ?? "Sign-in failed."); return; }
     router.push("/authority/dashboard");
+    router.refresh();
   }
 
   return (
@@ -40,19 +55,19 @@ export default function AuthorityLoginPage() {
         <CardContent>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="officerId">{t("authority.officerId")}</Label>
-              <Input id="officerId" placeholder="e.g. JPR-CTRL-04" value={officerId} onChange={(e) => setOfficerId(e.target.value)} required />
+              <Label htmlFor="email">Official email</Label>
+              <Input id="email" type="email" autoComplete="username" placeholder="officer@police.gov.in" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="password">{t("authority.password")}</Label>
-              <Input id="password" type="password" placeholder="********" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <Input id="password" type="password" autoComplete="current-password" placeholder="********" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </div>
             {error && <p className="text-xs text-destructive">{error}</p>}
-            <Button type="submit" className="w-full gap-2">
+            <Button type="submit" className="w-full gap-2" disabled={pending}>
               <Lock className="size-4" /> {t("authority.signInToControlRoom")}
             </Button>
             <p className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-              Demo credentials — any Officer ID, password <code className="font-mono text-foreground">{AUTHORITY_DEMO_PASSWORD}</code>. Mock login for the prototype; production would use verified government SSO.
+              Access is limited to accounts an administrator has granted the authority role. Contact your control-room administrator if you need access.
             </p>
           </form>
         </CardContent>

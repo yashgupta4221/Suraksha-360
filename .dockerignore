@@ -1,0 +1,12 @@
+node_modules
+.next
+.git
+.env*
+!.env.local.example
+vision-service
+ml
+evaluation
+android-app
+samples
+**/*.pkl
+**/*.ipynb

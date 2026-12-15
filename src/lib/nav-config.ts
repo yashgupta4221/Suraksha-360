@@ -15,6 +15,8 @@ export interface NavItem {
   labelKey: string;
   href: string;
   icon: LucideIcon;
+  /** Only shown to accounts with the authority role. */
+  authorityOnly?: boolean;
 }
 
 export const primaryNav: NavItem[] = [
@@ -24,7 +26,7 @@ export const primaryNav: NavItem[] = [
   { labelKey: "nav.guardian", href: "/guardian", icon: ShieldHalf },
   { labelKey: "nav.journeys", href: "/journeys", icon: History },
   { labelKey: "nav.alerts", href: "/alerts", icon: ShieldAlert },
-  { labelKey: "nav.cctv", href: "/cctv", icon: Cctv },
+  { labelKey: "nav.cctv", href: "/cctv", icon: Cctv, authorityOnly: true },
 ];
 
 export const secondaryNav: NavItem[] = [

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRole } from "@/hooks/use-role";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronsLeft, LogOut, ShieldAlert } from "lucide-react";
@@ -61,6 +62,7 @@ function NavLink({
 }
 
 export function Sidebar() {
+  const { data: role } = useRole();
   const pathname = usePathname();
   const collapsed = useUIStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUIStore((s) => s.toggleSidebar);
@@ -97,7 +99,7 @@ export function Sidebar() {
             {t("nav.safety")}
           </p>
         )}
-        {primaryNav.map((item) => (
+        {primaryNav.filter((item) => !item.authorityOnly || role === "authority").map((item) => (
           <NavLink
             key={item.labelKey}
             {...item}

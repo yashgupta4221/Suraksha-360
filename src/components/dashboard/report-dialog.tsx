@@ -23,6 +23,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { useCommunityStore, type ReportCategory } from "@/store/use-community-store";
+import { submitCommunityReport } from "@/lib/community/reports";
 import { useLiveLocation } from "@/hooks/use-live-location";
 import { toast } from "sonner";
 import { useT } from "@/lib/i18n/use-t";
@@ -54,15 +55,21 @@ export function ReportDialog() {
   const [category, setCategory] = React.useState<ReportCategory>("Harassment");
   const [image, setImage] = React.useState<string | undefined>(undefined);
   const { position, isLocating, getOnce } = useLiveLocation();
-  const addReport = useCommunityStore((s) => s.addReport);
+  const upsertReport = useCommunityStore((s) => s.upsertReport);
+  const [submitting, setSubmitting] = React.useState(false);
   const { t } = useT();
 
-  function handleSubmit(formData: FormData) {
+  async function handleSubmit(formData: FormData) {
     if (!position) {
       toast.error("Share your location first so the report can be placed on the map");
       return;
     }
-    addReport({
+    if (image && image.length > 1_500_000) {
+      toast.error("Photo is too large — please choose one under about 1 MB");
+      return;
+    }
+    setSubmitting(true);
+    const result = await submitCommunityReport({
       category,
       title: String(formData.get("title")),
       description: String(formData.get("description")),
@@ -70,7 +77,17 @@ export function ReportDialog() {
       lng: position.lng,
       imageDataUrl: image,
     });
-    toast.success("Report submitted anonymously — thank you for keeping the community safe");
+    setSubmitting(false);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    upsertReport(result.report);
+    toast.success(
+      result.report.trust === "flagged"
+        ? "Report submitted, but marked low-detail — add a fuller description next time"
+        : "Report submitted anonymously — thank you for keeping the community safe"
+    );
     setOpen(false);
     setImage(undefined);
   }
@@ -139,7 +156,7 @@ export function ReportDialog() {
           </div>
 
           <DialogFooter>
-            <Button type="submit" variant="glow">
+            <Button type="submit" variant="glow" disabled={submitting}>
               {t("community.submitReport")}
             </Button>
           </DialogFooter>
